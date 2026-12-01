@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="version" content="2.16.0">
+<meta name="version" content="2.17.0">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1588,7 +1588,7 @@ body.kpi-role #screen-dashboard .screen-content { background: #f0f2f5; padding-b
     document.body.appendChild(d);
   });
   try {
-    var body = JSON.stringify({ action: 'logClient', kind: 'old-browser', message: 'Trình duyệt không hỗ trợ cú pháp mới', userCode: '-', appVersion: '2.16.0', screen: '', ua: navigator.userAgent });
+    var body = JSON.stringify({ action: 'logClient', kind: 'old-browser', message: 'Trình duyệt không hỗ trợ cú pháp mới', userCode: '-', appVersion: '2.17.0', screen: '', ua: navigator.userAgent });
     new Image().src = 'https://script.google.com/macros/s/AKfycbwrVWM_9iKBc8aXf7IEgXJOgoZI0jct15-seV7w3I5YB34DBQiuprai8F_odNfcSYWwsg/exec?payload=' + encodeURIComponent(body);
   } catch (e) {}
 })();
@@ -1597,7 +1597,7 @@ body.kpi-role #screen-dashboard .screen-content { background: #f0f2f5; padding-b
 // =====================================================
 // CONSTANTS & STATE
 // =====================================================
-const APP_VERSION = '2.16.0';
+const APP_VERSION = '2.17.0';
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwrVWM_9iKBc8aXf7IEgXJOgoZI0jct15-seV7w3I5YB34DBQiuprai8F_odNfcSYWwsg/exec';
 const TARGET_IMG_KB = 70;  // v2.12: nén ~70KB/ảnh (cạnh dài 1024px) — đủ đọc chữ Timemark, tải nhanh hơn
 const PGS_MIN_HOURS = 3;   // v2.9: PG bán hàng — ca dưới 3h vẫn tính 3h
@@ -2086,6 +2086,28 @@ function pgSalesChip(p) {
   const ps = p && p.pgSales;
   return ps && ps.count > 0 ? `<span class="pgs-chip">🛒 ${ps.count} PG bán hàng · ${ps.mode === '2ca' ? '2 ca' : '1 ca'}</span>` : '';
 }
+/** v2.17: thông tin quà tặng của kế hoạch → { val, q, v, ycQ, ycV, rejected, changed, text } (null nếu không có) */
+function giftOf(p) {
+  const g = ((p && p.gifts) || []).find(x => x && (Number(x.so_luong) > 0 || Number(x.yc_so_luong) > 0 || x.tu_choi));
+  if (!g) return null;
+  const q = Number(g.so_luong) || 0, v = Number(g.gia_tri) || 0;
+  const ycQ = g.yc_so_luong != null ? Number(g.yc_so_luong) || 0 : q, ycV = g.yc_gia_tri != null ? Number(g.yc_gia_tri) || 0 : v;
+  const rejected = !!g.tu_choi || q === 0, changed = rejected || q !== ycQ || v !== ycV;
+  const what = [g.muc_dich, g.ghi_chu].filter(Boolean).map(escHtml).join(' · ');
+  const text = rejected
+    ? `❌ Không duyệt <small>(yêu cầu ${fmtNum(ycQ)} × ${fmtCurrency(ycV)} = ${fmtCurrency(ycQ * ycV)})</small>`
+    : `${fmtNum(q)} món × ${fmtCurrency(v)} = <b>${fmtCurrency(q * v)}</b>${changed ? ` <small>(yêu cầu ${fmtNum(ycQ)} × ${fmtCurrency(ycV)})</small>` : ''}`;
+  return { val: q * v, q, v, ycQ, ycV, rejected, changed, text: text + (what ? `<br><small>${what}</small>` : '') };
+}
+/** v2.17: tổng chi phí tách theo khoản — để người duyệt thấy tổng gồm những gì */
+function costBreakdown(p, short) {
+  const f = short ? fM : fmtCurrency, parts = [];
+  if (p.hiresPg && p.pgCost > 0) parts.push('PG sampling ' + f(p.pgCost));
+  if (p.pgSalesCost > 0) parts.push('PG bán hàng ' + f(p.pgSalesCost));
+  if (p.locationCost > 0) parts.push('Địa điểm ' + f(p.locationCost));
+  const g = giftOf(p); if (g && g.val > 0) parts.push('🎁 Quà ' + f(g.val));
+  return parts.join(' + ');
+}
 function pgSalesSummary(ps) {
   if (!ps || !ps.count) return '';
   const sh = (ps.shifts || []).map(s => `${fmtTime(s.start)}–${fmtTime(s.end)}`).join(' + ');
@@ -2440,6 +2462,7 @@ function renderPlansKanban(plans, el) {
           ${isCancelCol ? `<div style="margin-top:4px;">${statusChip(p.status)}</div>` : ''}
           ${cancelNote ? `<div class="kc-note ${p.status === 'yeu_cau_huy' ? 'cancel' : 'void'}">${escHtml(cancelNote)}</div>` : ''}
           <div class="kc-cost">${fmtCurrency(p.totalEstCost)}</div>
+          ${costBreakdown(p, true) ? `<div class="kc-meta">= ${costBreakdown(p, true)}</div>` : ''}
           ${canConfirmCancel ? `
           <div class="kc-actions" onclick="event.stopPropagation()">
             <button class="kc-btn kc-btn-approve" onclick="confirmCancelPlan('${p.id}')">✅ Xác nhận hủy</button>
@@ -2603,6 +2626,7 @@ function renderPlanDetail(p, isPreview) {
         <span>⏳ Kế hoạch đang chờ duyệt</span>
         <span>Tổng chi phí: <b>${fmtCurrency(p.totalEstCost)}</b></span>
       </div>
+      ${costBreakdown(p) ? `<div style="font-size:12px;color:var(--gray);margin-top:4px;">= ${costBreakdown(p)}</div>` : ''}
       <div class="detail-approve-actions">
         <button class="btn btn-green" onclick="quickApprove('${p.id}')">✅ Duyệt</button>
         <button class="btn btn-secondary" onclick="inlineEditModal('${p.id}')">✏️ Điều chỉnh & duyệt</button>
@@ -2667,7 +2691,9 @@ function renderPlanDetail(p, isPreview) {
       ${dr('Chi phí địa điểm', p.locationCost ? fmtCurrency(p.locationCost) : 'Không')}
       ${p.locationCost ? dr('Loại chi phí', escHtml(p.costType || '—')) : ''}
       ${p.locationCost ? dr('Có hóa đơn', p.hasInvoice ? '✅ Có' : 'Không') : ''}
+      ${(() => { const g = giftOf(p); return dr('Quà tặng NTD', g ? g.text : 'Không'); })()}
       ${dr('Tổng chi phí ước tính', `<b>${fmtCurrency(p.totalEstCost)}</b>`)}
+      <div style="font-size:11px;color:var(--gray2);padding-top:6px;">Tổng ước tính = PG sampling + PG bán hàng + địa điểm + quà tặng (chưa gồm giá trị mẫu thử).</div>
     </div></div>
 
     <div class="detail-section-title">Mục tiêu</div>
@@ -3535,11 +3561,11 @@ function renderCreatePlanForm() {
           <div class="form-row">
             <div class="form-field">
               <label>Số lượng dự kiến</label>
-              <input class="form-input" type="number" id="f-gift-qty" min="1" placeholder="100" inputmode="numeric" oninput="calcCost()">
+              <input class="form-input" type="number" id="f-gift-qty" min="1" placeholder="VD: 100" inputmode="numeric" oninput="calcCost()">
             </div>
             <div class="form-field">
               <label>Giá trị/món (đ)</label>
-              <input class="form-input" type="number" id="f-gift-value" min="0" placeholder="5000" inputmode="numeric" oninput="calcCost()">
+              <input class="form-input" type="number" id="f-gift-value" min="0" placeholder="VD: 5000" inputmode="numeric" oninput="calcCost()">
             </div>
           </div>
           <div class="form-field">
@@ -5200,8 +5226,7 @@ function _renderApprovalList(plans, cancelReqs, el, cancelled) {
       const prod = masterData.products.find(pr => pr.ma === s.ma);
       return `${prod ? prod.ten : s.ma} (${s.so_luong})`;
     }).join(', ') || '—';
-    const giftInfo = p.hasGift && (p.gifts||[]).length > 0
-      ? `🎁 ${p.gifts[0].so_luong || 0} món × ${fmtCurrency(p.gifts[0].gia_tri || 0)} — ${escHtml(p.gifts[0].muc_dich || '')}` : '';
+    const giftInfo = giftOf(p) ? giftOf(p).text : '';
 
     html += `<div class="approval-card">
       <div class="approval-card-top">
@@ -5303,10 +5328,17 @@ function detailRequestEdit(planId) {
 }
 
 async function quickApprove(planId) {
-  if (!confirm('Duyệt kế hoạch ' + planId + ' (không điều chỉnh)?')) return;
+  const p = (window._planCache || {})[planId] || ((window._apPlans || {})[planId]);
+  let msg = 'Duyệt kế hoạch ' + planId + ' đúng như đề xuất (không điều chỉnh)?';
+  if (p) {
+    const g = giftOf(p);
+    msg = `Duyệt "${p.locationName}" (${planId}) đúng như đề xuất?\n\nTổng chi phí: ${fmtCurrency(p.totalEstCost)}\n= ${costBreakdown(p).replace('🎁 ', '') || '—'}` +
+      (g && g.val > 0 ? `\n\n🎁 Gồm QUÀ TẶNG ${fmtNum(g.q)} món × ${fmtCurrency(g.v)} = ${fmtCurrency(g.val)}.\nKhông đồng ý quà → bấm Huỷ rồi dùng "Điều chỉnh & duyệt".` : '');
+  }
+  if (!confirm(msg)) return;
   loading(true, 'Đang duyệt...');
   try {
-    const res = await api('POST', { action:'approvePlan', planId, data:{}, userCode: currentUser.code });
+    const res = await api('POST', { action:'approvePlan', planId, data:{ giftApproved: true }, userCode: currentUser.code });
     if (res.success) { showToast('✅ Đã duyệt thành công!', 'success'); afterApprovalAction(planId); }
     else showToast(res.error, 'error');
   } catch(e) { showToast('Lỗi kết nối', 'error'); }
@@ -5380,20 +5412,20 @@ async function inlineEditModal(planId) {
     </div>`;
   }).join('');
 
-  const g0 = (plan.gifts || [])[0] || {};
-  const giftBlock = plan.hasGift ? `
+  const g0 = (plan.gifts || [])[0] || {}, gI = giftOf(plan);
+  const giftBlock = gI ? `
     <div style="margin-top:8px;">
-      <div style="font-size:12px;font-weight:700;color:var(--gray2);margin-bottom:8px;">🎁 QUÀ TẶNG NTD</div>
+      <div style="font-size:12px;font-weight:700;color:var(--gray2);margin-bottom:6px;">🎁 QUÀ TẶNG NTD <span style="font-weight:600;color:var(--navy);text-transform:none;">· đề xuất ${fmtNum(gI.ycQ)} × ${fmtCurrency(gI.ycV)} = ${fmtCurrency(gI.ycQ * gI.ycV)}${g0.muc_dich ? ' · ' + escHtml(g0.muc_dich) : ''}</span></div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;">
-        <span style="font-size:13px;flex:1;">Phê duyệt quà tặng?</span>
-        <button class="btn btn-sm" id="gift-approve-btn" onclick="toggleGiftApproval()" style="background:var(--gray3);color:var(--navy);min-width:80px;">Từ chối</button>
+        <span style="font-size:13px;flex:1;">Duyệt quà tặng? <small style="color:var(--gray2);">(từ chối → trừ khỏi tổng chi phí)</small></span>
+        <button class="btn btn-sm" id="gift-approve-btn" onclick="toggleGiftApproval()" style="background:var(--green);color:#fff;min-width:80px;">✅ Đồng ý</button>
       </div>
-      <div id="gift-approve-fields" style="display:none;flex-direction:column;gap:8px;">
+      <div id="gift-approve-fields" style="display:flex;flex-direction:column;gap:8px;">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <div class="form-field"><label style="font-size:11px;">Số lượng duyệt</label>
-            <input class="form-input" type="number" id="edit-gift-qty" value="${g0.so_luong||0}" style="padding:8px;"></div>
+            <input class="form-input" type="number" id="edit-gift-qty" value="${gI.ycQ}" style="padding:8px;" oninput="calcInlineTotal()"></div>
           <div class="form-field"><label style="font-size:11px;">Giá trị/món (đ)</label>
-            <input class="form-input" type="number" id="edit-gift-value" value="${g0.gia_tri||0}" style="padding:8px;"></div>
+            <input class="form-input" type="number" id="edit-gift-value" value="${gI.ycV}" style="padding:8px;" oninput="calcInlineTotal()"></div>
         </div>
         <div class="form-field"><label style="font-size:11px;">Tên quà / Ghi chú</label>
           <input class="form-input" type="text" id="edit-gift-name" placeholder="Tên quà, điều kiện..." value="${escHtml(g0.ghi_chu||'')}"></div>
@@ -5425,28 +5457,62 @@ async function inlineEditModal(planId) {
       ${plan.hiresPg ? `
       <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
         <div class="form-field"><label style="font-size:11px;">Số PG</label>
-          <input class="form-input" type="number" id="edit-pg-count" value="${plan.pgCount||0}" min="0" style="padding:8px;text-align:center;"></div>
+          <input class="form-input" type="number" id="edit-pg-count" value="${plan.pgCount||0}" min="0" style="padding:8px;text-align:center;" oninput="calcInlineTotal()"></div>
         <div class="form-field"><label style="font-size:11px;">Giờ bắt đầu</label>
-          <input class="form-input" type="time" id="edit-pg-start" value="${fmtTime(plan.timeStart) || '09:00'}" style="padding:8px;"></div>
+          <input class="form-input" type="time" id="edit-pg-start" value="${fmtTime(plan.timeStart) || '09:00'}" style="padding:8px;" oninput="calcInlineTotal()"></div>
         <div class="form-field"><label style="font-size:11px;">Giờ kết thúc</label>
-          <input class="form-input" type="time" id="edit-pg-end" value="${fmtTime(plan.timeEnd) || '12:00'}" style="padding:8px;"></div>
+          <input class="form-input" type="time" id="edit-pg-end" value="${fmtTime(plan.timeEnd) || '12:00'}" style="padding:8px;" oninput="calcInlineTotal()"></div>
       </div>` : '<div style="font-size:13px;color:var(--gray2);">Không thuê PG sampling</div>'}
     </div>
     ${pgsBlock}
     <div style="margin-top:14px;">${giftBlock}</div>
+    <div id="edit-total" style="margin-top:14px;background:var(--navy);color:#fff;border-radius:10px;padding:10px 12px;font-size:13px;"></div>
     <div style="margin-top:14px;">
       <div style="font-size:12px;font-weight:700;color:var(--gray2);margin-bottom:6px;text-transform:uppercase;">📝 Ghi chú duyệt</div>
       <textarea class="form-input" id="edit-approval-note" placeholder="Ghi chú khi duyệt (không bắt buộc)..." style="min-height:70px;"></textarea>
     </div>`;
 
   window._editingPlan = plan;
-  window._giftApproved = false;
+  window._giftApproved = true;   // v2.17: mặc định duyệt quà ĐÚNG như đề xuất (trước đây mặc định "Từ chối" nhưng vẫn tính chi phí)
 
   showModal(`✏️ Điều chỉnh & Duyệt — ${plan.id}`, body, [
     { label: 'Hủy', action: 'closeModal()', cls: 'btn-secondary' },
     { label: '✅ Duyệt với điều chỉnh', action: `doInlineApprove('${planId}')`, cls: 'btn-green' },
   ]);
   if (ps && ps.count) calcInlinePgs();
+  calcInlineTotal();
+}
+
+/** v2.17: tổng chi phí SAU điều chỉnh (đúng cách máy chủ tính khi duyệt) */
+function _inlineHoursPg(plan) {
+  const st = document.getElementById('edit-pg-start'), en = document.getElementById('edit-pg-end');
+  return st && en && st.value && en.value ? calcHoursDiff(st.value, en.value) : (plan.pgHours || 0);
+}
+function calcInlineTotal() {
+  const el = document.getElementById('edit-total'), plan = window._editingPlan;
+  if (!el || !plan) return;
+  const parts = [];
+  let pg = 0;
+  if (plan.hiresPg) {
+    const c = parseInt((document.getElementById('edit-pg-count') || {}).value), cnt = isNaN(c) ? (plan.pgCount || 0) : Math.max(c, 0), h = _inlineHoursPg(plan);
+    const base = (plan.pgCount || 0) * (plan.pgHours || 0);
+    pg = base > 0 ? Math.round((plan.pgCost || 0) * cnt * h / base) : 0;
+    parts.push(['PG sampling', pg, plan.pgCost || 0]);
+  }
+  let pgs = plan.pgSalesCost || 0;
+  const d = _inlinePgsData();
+  if (d) { const r = calcPgSalesLocal(d, plan.numDays || 1, plan.region); if (r && !validatePgSalesLocal(d)) pgs = r.cost; parts.push(['PG bán hàng', pgs, plan.pgSalesCost || 0]); }
+  const loc = plan.locationCost || 0;
+  if (loc) parts.push(['Địa điểm', loc, loc]);
+  const gI = giftOf(plan);
+  let gift = 0;
+  if (gI) {
+    gift = window._giftApproved ? (parseInt((document.getElementById('edit-gift-qty') || {}).value) || 0) * (parseFloat((document.getElementById('edit-gift-value') || {}).value) || 0) : 0;
+    parts.push(['Quà tặng', gift, gI.val]);
+  }
+  const total = pg + pgs + loc + gift;
+  el.innerHTML = parts.map(([l, v, o]) => `<div style="display:flex;justify-content:space-between;"><span>${l}</span><span>${fmtCurrency(v)}${v !== o ? ` <small style="opacity:.75;">(đề xuất ${fmtCurrency(o)})</small>` : ''}</span></div>`).join('') +
+    `<div style="display:flex;justify-content:space-between;border-top:1px solid rgba(255,255,255,.3);margin-top:6px;padding-top:6px;font-weight:800;"><span>Tổng sau điều chỉnh</span><span>${fmtCurrency(total)}${total !== plan.totalEstCost ? ` <small style="opacity:.75;">(đề xuất ${fmtCurrency(plan.totalEstCost)})</small>` : ''}</span></div>`;
 }
 
 function _inlinePgsData() {
@@ -5472,6 +5538,7 @@ function calcInlinePgs() {
   box.innerHTML = (r ? `<div class="ln"><span>${r.shifts.map(s => `Ca ${s.no}: ${s.billedHours}h × ${fmtNum(s.rate)}`).join(' · ')}</span></div>
     <div class="ln tot"><span>Chi phí PG bán hàng (ban đầu ${fmtCurrency(plan.pgSalesCost)})</span><span>${fmtCurrency(r.cost)}</span></div>` : '') +
     (err ? `<div class="pgs-err">⚠️ ${err}</div>` : '');
+  calcInlineTotal();
 }
 
 function toggleGiftApproval() {
@@ -5480,6 +5547,7 @@ function toggleGiftApproval() {
   const fields = document.getElementById('gift-approve-fields');
   if (btn) { btn.textContent = window._giftApproved ? '✅ Đồng ý' : 'Từ chối'; btn.style.background = window._giftApproved ? 'var(--green)' : 'var(--gray3)'; btn.style.color = window._giftApproved ? '#fff' : 'var(--navy)'; }
   if (fields) fields.style.display = window._giftApproved ? 'flex' : 'none';
+  calcInlineTotal();
 }
 
 async function doInlineApprove(planId) {
@@ -5494,8 +5562,9 @@ async function doInlineApprove(planId) {
   const pgHours = pgStart && pgEnd ? calcHoursDiff(pgStart, pgEnd) : (plan.pgHours || 0);
 
   let approvedGifts = [];
-  if (plan.hasGift && window._giftApproved) {
+  if (giftOf(plan) && window._giftApproved) {
     approvedGifts.push({
+      muc_dich: ((plan.gifts || [])[0] || {}).muc_dich || '',
       ten:      document.getElementById('edit-gift-name')?.value || '',
       so_luong: parseInt(document.getElementById('edit-gift-qty')?.value) || 0,
       gia_tri:  parseFloat(document.getElementById('edit-gift-value')?.value) || 0,
@@ -5517,7 +5586,7 @@ async function doInlineApprove(planId) {
       data: { samples: adjustedSamples, pgCount, pgHours, pgStart, pgEnd, gifts: approvedGifts, notes, giftApproved: window._giftApproved, pgSales },
       userCode: currentUser.code,
     });
-    if (res.success) { showToast('✅ Đã duyệt kế hoạch thành công!', 'success'); afterApprovalAction(planId); }
+    if (res.success) { showToast('✅ ' + (res.message || 'Đã duyệt kế hoạch thành công!'), 'success', 5000); afterApprovalAction(planId); }
     else showToast(res.error || 'Có lỗi xảy ra', 'error');
   } catch(e) { showToast('Lỗi kết nối', 'error'); }
   finally { loading(false); }
@@ -6405,6 +6474,7 @@ function loadApprovalBadge() { return syncApprovalBadgeToSidebar(); }
 function renderDashApproval(board, el) {
   const plans = board.pending || [], cancelReqs = board.cancelRequests || [], cancelled = board.cancelled || [];
   window._lastApprovalPlansAll = plans;
+  window._apPlans = {}; plans.forEach(p => { window._apPlans[p.id] = p; });   // v2.17: duyệt nhanh cần thông tin chi phí
   window._lastCancelReqsAll    = cancelReqs;
   window._lastCancelledAll     = cancelled;
 
@@ -6486,6 +6556,7 @@ function _apCard(p, mode) {
       <button class="kc-btn kc-btn-edit" onclick="rejectCancelPlan('${p.id}')">↩ Giữ lại</button>`;
   return `<div class="kanban-card kc-${p.status}" onclick="viewPlanDetail('${p.id}')">
     <div class="kc-top"><div class="kc-name">${escHtml(p.locationName)}</div><div class="kc-cost">${fM(p.totalEstCost)}</div></div>
+    ${costBreakdown(p, true) ? `<div class="kc-meta" style="color:var(--navy);">= ${costBreakdown(p, true)}</div>` : ''}
     ${p.campaign ? `<div style="margin-top:2px;">${campaignChip(p)}</div>` : ''}
     <div class="kc-meta"><span>📅 ${fmtDateRange(p)}</span><span>⏰ ${fmtTime(p.timeStart)}–${fmtTime(p.timeEnd)}</span></div>
     <div class="kc-meta"><span>👤 ${userName(p.creator)}</span><span class="kc-ch">${escHtml(p.region || '')}</span>${p.hiresPg && p.pgCount > 0 ? `<span>👥 ${p.pgCount} PG sampling</span>` : ''}${p.pgSales && p.pgSales.count ? `<span style="color:var(--purple);font-weight:700;">🛒 ${p.pgSales.count} PG BH · ${p.pgSales.mode === '2ca' ? '2 ca' : '1 ca'}</span>` : ''}</div>
