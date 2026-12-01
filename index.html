@@ -6,7 +6,7 @@
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
 <meta http-equiv="Pragma" content="no-cache">
 <meta http-equiv="Expires" content="0">
-<meta name="version" content="2.17.0">
+<meta name="version" content="2.18.0">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -1049,33 +1049,51 @@ input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; }
 /* =====================================================
    KANBAN BOARD
 ===================================================== */
+/* v2.18: Kanban — điện thoại: mỗi cột ~86% màn hình, vuốt ngang dừng đúng cột + thanh chuyển cột;
+   laptop: các cột chia đều toàn bộ chiều ngang, mỗi cột tự cuộn dọc */
 .kanban-board {
   display: flex;
-  gap: 12px;
-  padding: 10px 12px 24px;
+  gap: 10px;
+  padding: 8px 12px 16px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 12px;
   scrollbar-width: thin;
   scrollbar-color: var(--gray3) transparent;
   align-items: flex-start;
 }
-.kanban-board::-webkit-scrollbar { height: 4px; }
-.kanban-board::-webkit-scrollbar-thumb { background: var(--gray3); border-radius: 2px; }
+.kanban-board::-webkit-scrollbar { height: 6px; }
+.kanban-board::-webkit-scrollbar-thumb { background: var(--gray3); border-radius: 3px; }
 
 .kanban-col {
-  flex: 0 0 250px;
-  min-width: 250px;
+  flex: 0 0 86%;
+  max-width: 360px;
+  min-width: 0;
+  scroll-snap-align: start;
   background: var(--gray4);
   border-radius: var(--radius);
   display: flex;
   flex-direction: column;
-  max-height: calc(100dvh - 200px);
+  max-height: calc(100vh - 230px);
+  max-height: calc(100dvh - 230px);
   box-shadow: inset 0 0 0 1px var(--gray3);
 }
-@media (min-width: 768px) {
-  .kanban-board { padding: 12px 24px 24px; }
-  .kanban-col { flex: 1 1 0; min-width: 260px; max-width: none; }
+.kanban-nav { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px 0; scrollbar-width: none; }
+.kanban-nav::-webkit-scrollbar { display: none; }
+.kanban-nav button {
+  flex-shrink: 0; border: 1px solid var(--gray3); background: var(--white); color: var(--gray); border-radius: 16px;
+  padding: 5px 10px; font-family: var(--font); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap;
 }
+.kanban-nav button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
+.kanban-nav button b { font-weight: 800; margin-left: 3px; opacity: .8; }
+@media (min-width: 768px) {
+  .kanban-nav { display: none; }
+  .kanban-board { padding: 12px 16px 20px; scroll-snap-type: none; }
+  .kanban-col { flex: 1 1 0; min-width: 190px; max-width: none; max-height: calc(100vh - 215px); }
+}
+body.desktop-mode #plans-list.is-kanban { display: block; padding: 0; }   /* trước đây lưới 2 cột → Kanban bị nhét vào nửa trái */
+
 .kanban-col-header {
   display: flex;
   align-items: center;
@@ -1588,7 +1606,7 @@ body.kpi-role #screen-dashboard .screen-content { background: #f0f2f5; padding-b
     document.body.appendChild(d);
   });
   try {
-    var body = JSON.stringify({ action: 'logClient', kind: 'old-browser', message: 'Trình duyệt không hỗ trợ cú pháp mới', userCode: '-', appVersion: '2.17.0', screen: '', ua: navigator.userAgent });
+    var body = JSON.stringify({ action: 'logClient', kind: 'old-browser', message: 'Trình duyệt không hỗ trợ cú pháp mới', userCode: '-', appVersion: '2.18.0', screen: '', ua: navigator.userAgent });
     new Image().src = 'https://script.google.com/macros/s/AKfycbwrVWM_9iKBc8aXf7IEgXJOgoZI0jct15-seV7w3I5YB34DBQiuprai8F_odNfcSYWwsg/exec?payload=' + encodeURIComponent(body);
   } catch (e) {}
 })();
@@ -1597,7 +1615,7 @@ body.kpi-role #screen-dashboard .screen-content { background: #f0f2f5; padding-b
 // =====================================================
 // CONSTANTS & STATE
 // =====================================================
-const APP_VERSION = '2.17.0';
+const APP_VERSION = '2.18.0';
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwrVWM_9iKBc8aXf7IEgXJOgoZI0jct15-seV7w3I5YB34DBQiuprai8F_odNfcSYWwsg/exec';
 const TARGET_IMG_KB = 70;  // v2.12: nén ~70KB/ảnh (cạnh dài 1024px) — đủ đọc chữ Timemark, tải nhanh hơn
 const PGS_MIN_HOURS = 3;   // v2.9: PG bán hàng — ca dưới 3h vẫn tính 3h
@@ -2361,6 +2379,38 @@ async function loadHomeStats() {
 }
 
 // =====================================================
+// v2.18 — SẮP XẾP: thời gian gần nhất ở trên cùng, càng cũ càng xuống dưới
+//   Khoá: ngày thực hiện (mới → cũ) · cùng ngày → cập nhật gần nhất → tạo gần nhất
+// =====================================================
+function _tsVN(s) {
+  const m = String(s || '').match(/^(\d{2})\/(\d{2})\/(\d{4})\s?(\d{2})?:?(\d{2})?/);
+  if (m) return new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)).getTime();
+  const t = Date.parse(s); return isNaN(t) ? 0 : t;
+}
+function planSortDesc(a, b) {
+  const da = toInputDate(a.date) || '', db = toInputDate(b.date) || '';
+  if (da !== db) return da < db ? 1 : -1;
+  return (_tsVN(b.updatedAt) - _tsVN(a.updatedAt)) || (_tsVN(b.createdAt) - _tsVN(a.createdAt));
+}
+/** Thanh chuyển cột Kanban (chỉ hiện trên điện thoại) */
+function kanbanNavHtml(boardId, cols) {
+  return `<div class="kanban-nav">${cols.map((c, i) => `<button class="${i === 0 ? 'on' : ''}" onclick="kbJump('${boardId}',${i},this)">${c.label}<b>${c.n}</b></button>`).join('')}</div>`;
+}
+function kbJump(boardId, i, btn) {
+  const b = document.getElementById(boardId), col = b && b.children[i];
+  if (col) b.scrollTo({ left: col.offsetLeft - b.offsetLeft - 12, behavior: 'smooth' });
+  if (btn) [...btn.parentNode.children].forEach(x => x.classList.toggle('on', x === btn));
+}
+function kbSyncNav(boardId) {   // vuốt ngang → tô sáng cột đang xem
+  const b = document.getElementById(boardId); if (!b) return;
+  const nav = b.previousElementSibling; if (!nav || !nav.classList.contains('kanban-nav')) return;
+  b.addEventListener('scroll', () => {
+    const w = b.children[0] ? b.children[0].offsetWidth + 10 : 1, i = Math.round(b.scrollLeft / w);
+    [...nav.children].forEach((x, j) => x.classList.toggle('on', j === i));
+  }, { passive: true });
+}
+
+// =====================================================
 // MY PLANS
 // =====================================================
 let _plansView = 'list';
@@ -2399,14 +2449,11 @@ async function loadMyPlans() {
       listEl.innerHTML = '<div class="empty-state"><div class="empty-icon">📋</div><div class="empty-text">Chưa có kế hoạch nào</div><div class="empty-sub">Nhấn + để tạo mới</div></div>';
       return;
     }
-    plans.sort((a,b) => {
-      const da = parseLocalDate(a.date), db = parseLocalDate(b.date);
-      if (da && db && da.getTime() !== db.getTime()) return da - db;
-      return String(b.createdAt).localeCompare(String(a.createdAt));
-    });
+    plans.sort(planSortDesc);   // v2.18: mới nhất ở trên
     if (!window._planCache) window._planCache = {};
     plans.forEach(p => { window._planCache[p.id] = Object.assign(window._planCache[p.id] || {}, p); });
 
+    listEl.classList.toggle('is-kanban', isManagerRole && _plansView === 'kanban');
     if (isManagerRole && _plansView === 'kanban') renderPlansKanban(plans, listEl);
     else listEl.innerHTML = plans.map(p => planCard(p)).join('');
   } catch(e) {
@@ -2425,9 +2472,10 @@ function renderPlansKanban(plans, el) {
   ];
   const isMgr = currentUser.role === 'Sales Manager' || currentUser.role === 'Marketing';
 
-  let html = '<div class="kanban-board">';
+  let html = kanbanNavHtml('kb-plans', cols.map(c => ({ label: c.label, n: plans.filter(p => c.statuses.includes(p.status)).length }))) +
+    '<div class="kanban-board" id="kb-plans">';
   cols.forEach(col => {
-    const items = plans.filter(p => col.statuses.includes(p.status));
+    const items = plans.filter(p => col.statuses.includes(p.status)).sort(planSortDesc);
     html += `<div class="kanban-col">
       <div class="kanban-col-header ${col.cls}">
         <span>${col.label}</span>
@@ -2484,6 +2532,7 @@ function renderPlansKanban(plans, el) {
   });
   html += '</div>';
   el.innerHTML = html;
+  kbSyncNav('kb-plans');
 }
 
 function planCard(p) {
@@ -2707,7 +2756,8 @@ function renderPlanDetail(p, isPreview) {
 
   if (p.reports && p.reports.length > 0) {
     html += `<div class="detail-section-title">Báo cáo (${p.reports.length})</div>`;
-    html += p.reports.map(r => reportCardHtml(r, p).replace('class="card"', 'class="card" style="margin-left:0;margin-right:0;"')).join('');
+    html += p.reports.slice().sort((a, b) => _tsVN(b.reportedAt) - _tsVN(a.reportedAt))   // v2.18: báo cáo mới nhất ở trên
+      .map(r => reportCardHtml(r, p).replace('class="card"', 'class="card" style="margin-left:0;margin-right:0;"')).join('');
   }
   html += `</div>`;
 
@@ -3874,6 +3924,10 @@ async function submitPlan() {
 
   // ── Kiểm tra trước khi gửi ──
   if (!data.servingMethods.length) { showToast('Vui lòng chọn hình thức dùng thử (Nấu hoặc Khui nắp)', 'error'); return; }
+  // v2.18: số tiền quá nhỏ thường là gõ thiếu số 0 (VD 500 thay vì 500.000)
+  const tiny = [['Chi phí địa điểm', data.locationCost], ['Giá trị quà/món', data.gifts && data.gifts[0] ? data.gifts[0].gia_tri : 0]]
+    .filter(([, v]) => Number(v) > 0 && Number(v) < 1000);
+  if (tiny.length && !confirm(tiny.map(([l, v]) => `• ${l}: ${fmtCurrency(v)}`).join('\n') + '\n\nSố tiền rất nhỏ — có phải bạn gõ thiếu số 0 (VD 500.000đ)?\nBấm OK nếu đúng là số này, Huỷ để sửa lại.')) return;
   if (camp) {
     if (camp.channel && !String(data.region || '').toUpperCase().startsWith(camp.channel)) {
       showToast(`"${camp.name}" chỉ áp dụng kênh ${camp.channel}`, 'error'); return;
@@ -6359,8 +6413,8 @@ function kpiTopBottom(list) {
 function kpiAlerts(list) {
   const today = localToday();
   const scope = (kpiData.plans || []).filter(kpiInScope);
-  const overdue = scope.filter(p => p.st === 'da_duyet' && p.e < today && !p.rp).sort((a, b) => a.e.localeCompare(b.e));
-  const pending = scope.filter(p => p.st === 'cho_duyet' && p.ca && daysBetween(p.ca, today) >= 2).sort((a, b) => a.ca.localeCompare(b.ca));
+  const overdue = scope.filter(p => p.st === 'da_duyet' && p.e < today && !p.rp).sort((a, b) => b.e.localeCompare(a.e));   // v2.18: mới nhất ở trên
+  const pending = scope.filter(p => p.st === 'cho_duyet' && p.ca && daysBetween(p.ca, today) >= 2).sort((a, b) => b.d.localeCompare(a.d) || b.ca.localeCompare(a.ca));
   const over    = list.filter(p => p.ov);
   const names = kpiData.users || {};
   const item = (p, tag, cls) => `<div class="k-alert-i" onclick="viewPlanDetail('${p.id}')"><span class="k-tag ${cls}">${tag}</span><div><b>${escHtml(p.loc)}</b><small>${fmtDate(p.d)} · ${p.ch} · ${p.vg} · ${escHtml(names[p.cr] || p.cr)}${p.cp ? ' · ' + escHtml(p.cp) : ''}</small></div></div>`;
@@ -6511,9 +6565,9 @@ function _applyApprovalFilters() {
   const f = arr => (arr || []).filter(p =>
     (!month || (p.date && String(p.date).substring(0, 7) === month)) && (!channel || p.region === channel) &&
     (!cp || (cp === '__none' ? !p.campaign : p.campaign === cp)));
-  window._lastApprovalPlans = f(window._lastApprovalPlansAll);
-  window._lastCancelReqs    = f(window._lastCancelReqsAll);
-  window._lastCancelled     = f(window._lastCancelledAll);
+  window._lastApprovalPlans = f(window._lastApprovalPlansAll).sort(planSortDesc);   // v2.18: mới nhất ở trên
+  window._lastCancelReqs    = f(window._lastCancelReqsAll).sort(planSortDesc);
+  window._lastCancelled     = f(window._lastCancelledAll).sort(planSortDesc);
   const lbl = document.getElementById('approval-count-label');
   if (lbl) lbl.innerHTML =
     `<span class="ap-chip pending">⏳ ${window._lastApprovalPlans.length} chờ duyệt</span>` +
@@ -6573,7 +6627,8 @@ function _renderApprovalKanban(plans, cancelReqs, el, cancelled) {
     { label: '🚫 Yêu cầu hủy', cls: 'col-cancelreq', items: cancelReqs, mode: 'cancel',  empty: 'Không có yêu cầu hủy' },
     { label: '🗑 Đã hủy',       cls: 'col-cancelled', items: voidShown,  mode: 'void',    empty: 'Không có', total: cancelled.length },
   ];
-  el.innerHTML = '<div class="kanban-board">' + cols.map(col => `
+  el.innerHTML = kanbanNavHtml('kb-approval', cols.map(c => ({ label: c.label, n: c.total != null ? c.total : c.items.length }))) +
+    '<div class="kanban-board" id="kb-approval">' + cols.map(col => `
     <div class="kanban-col ${col.mode === 'void' ? 'kanban-col-void' : ''}">
       <div class="kanban-col-header ${col.cls}"><span>${col.label}</span><span class="kanban-col-count">${col.total != null ? col.total : col.items.length}</span></div>
       <div class="kanban-col-body">
@@ -6581,6 +6636,7 @@ function _renderApprovalKanban(plans, cancelReqs, el, cancelled) {
         ${col.mode === 'void' && cancelled.length > 10 ? `<button class="k-more" onclick="_showAllCancelled=!_showAllCancelled;_rerenderApproval()">${_showAllCancelled ? 'Thu gọn' : 'Xem thêm ' + (cancelled.length - 10) + ' kế hoạch'}</button>` : ''}
       </div>
     </div>`).join('') + '</div>';
+  kbSyncNav('kb-approval');
 }
 
 // =====================================================
